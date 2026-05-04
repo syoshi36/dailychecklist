@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>日常実行チェックリスト</title>
+
+<!-- SortableJS (軽量なドラッグ＆ドロップライブラリ) -->
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+
+<style>
+  body {font-family:Arial,Helvetica,sans-serif; margin:2rem;}
+  h1   {margin-bottom:.5rem;}
+
+  #list {list-style:none;padding:0;margin:0;}
+  .item {
+    display:flex;
+    align-items:center;
+    padding:.4rem .6rem;
+    border:1px solid #ddd;
+    border-radius:4px;
+    margin-bottom:.3rem;
+    background:#fafafa;
+  }
+  .item:hover {background:#f0f8ff;}
+  .item input[type=checkbox] {margin-right:.5rem;}
+
+  .label {
+    flex:1;
+    cursor:pointer;
+  }
+
+  .timestamp {
+    font-size:.85em;
+    color:#555;
+    margin-left:1rem;
+  }
+
+  .handle {
+    cursor:grab;
+    padding:.2rem .4rem;
+    user-select:none;
+  }
+  .handle:hover {color:#007bff;}
+
+  #addForm {
+    margin-top:1.5rem;
+  }
+  #newItemInput{
+    width:70%;padding:.4rem;font-size:1rem;
+  }
+  #addBtn{
+    padding:.4rem .8rem;margin-left:.3rem;font-size:1rem;
+  }
+</style>
+</head>
+
+<body>
+<h1>日常実行チェックリスト</h1>
+
+<ul id="list"></ul>
+
+<div id="addForm">
+  <input type="text" id="newItemInput" placeholder="項目を追加…">
+  <button id="addBtn">追加</button>
+</div>
+
+<script>
+/* -------------------------------------------------
+   データ構造 (ローカルストレージに保存)
+   items = [
+     {id:"uuid", text:"鍵の施錠", checked:true, timestamp:"2024/10/01 12:34"}
+   ]
+------------------------------------------------- */
+const STORAGE_KEY = 'daily_checklist_items';
+let items = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+
+// 初期項目 (ローカルストレージが無いときだけ追加)
+const DEFAULT_TEXTS = ['鍵の施錠','窓の施錠','部屋の消灯'];
+DEFAULT_TEXTS.forEach(t => {
+  if (!items.find(i=>i.text===t)){
+    items.push({id:crypto.randomUUID(), text:t, checked:false, timestamp:null});
+  }
+});
+
+const listEl = document.getElementById('list');
+
+/* ---------- UI 描画 ----------
+   - ローカルストレージへ保存
+   - DOM を再生成
+------------------------------------------------ */
+function render(){
+  // 保存
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+
+  // 再描画
+  listEl.innerHTML = '';
+  items.forEach(item => {
+    const li = document.createElement('li');
+    li.className='item';
+    li.dataset.id=item.id;               // 識別子
+
+    // チェックボックス
+    const cb = document.createElement('input');
+    cb.type='checkbox';
+    cb.checked=item.checked;
+    cb.addEventListener('change',()=>onCheck(item.id,cb.checked));
+    li.appendChild(cb);
+
+    // ラベル (クリックでチェック切替)
+    const lbl = document.createElement('span');
+    lbl.className='label';
+    lbl.textContent=item.text;
+    lbl.addEventListener('click',()=>{ cb.checked=!cb.checked; onCheck(item.id,cb.checked); });
+    li.appendChild(lbl);
+
+    // タイムスタンプ (チェック時のみ表示)
+    if (item.checked && item.timestamp){
+      const ts = document.createElement('span');
+      ts.className='timestamp';
+      ts.textContent=`✔︎ ${item.timestamp}`;
+      li.appendChild(ts);
+    }
+
+    // ドラッグハンドル
+    const handle = document.createElement('span');
+    handle.className='handle';
+    handle.title='ドラッグして順序を変更';
+    handle.innerHTML='&#9776;';   // ☰ (Unicode 2630)
+    li.appendChild(handle);
+
+    listEl.appendChild(li);
+  });
+}
+
+/* ---------- チェック状態の更新 ----------
+   - チェック => 現在日時保存
+   - アンチェック => データ削除
+------------------------------------------------ */
+function onCheck(id, isChecked){
+  const it = items.find(i=>i.id===id);
+  if (!it) return;
+  if (isChecked){
+    it.checked=true;
+    it.timestamp=new Date().toLocaleString();
+  }else{
+    it.checked=false;
+    it.timestamp=null;
+  }
+  render();   // 再描画 + 保存
+}
+
+/* ---------- 項目追加 ----------
+   - 重複は不可
+------------------------------------------------ */
+document.getElementById('addBtn').addEventListener('click', addItem);
+document.getElementById('newItemInput')
+        .addEventListener('keypress', e=>{ if(e.key==='Enter') addItem(); });
+
+function addItem(){
+  const inp = document.getElementById('newItemInput');
+  const txt = inp.value.trim();
+  if (!txt) return;
+  if (items.some(i=>i.text===txt)){
+    alert('同じ名前の項目はすでにあります。');
+    return;
+  }
+  items.push({id:crypto.randomUUID(), text:txt, checked:false, timestamp:null});
+  inp.value='';
+  render();
+}
+
+/* ---------- ドラッグ＆ドロップ ----------
+   SortableJS を使って「ハンドル」だけドラッグ可能にする
+------------------------------------------------ */
+new Sortable(listEl,{
+  handle:'.handle',          // ハンドル部分だけがドラッグ対象
+  animation:150,
+  onEnd:function(evt){
+    // DOM の順序が変わったので items 配列も並び替える
+    const newOrder = [...listEl.children].map(li=>li.dataset.id);
+    items = newOrder.map(id=>items.find(i=>i.id===id));
+    render();               // 保存 & 再描画
+  }
+});
+
+/* 初回描画 */
+render();
+</script>
+</body>
+</html>
